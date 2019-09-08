@@ -2,17 +2,22 @@ package main
 
 import (
 	"bufio"
-	"bytes"
-	"compress/gzip"
 	"fmt"
 	"io"
-	"io/ioutil"
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"strings"
-	"time"
 )
+
+var contents = []string{
+	"これは、私が小さいときに、村の茂平もへいというおじいさんからきいたお話です。",
+	"むかしは、私たちの村の近くの、中山なかやまというところに小さなお城が合って、",
+	"中山様というお殿様が、おられたそうです。",
+	"その中山から、少し離れた山の中に、「ごん狐ぎつね」という狐がいました。",
+	"ごんは、一人一人ぼっちの小狐で、シダのいっぱいしげった森の中に穴をほって住んでいました。",
+	"そして、夜でも昼でも、あたりの村へ出てきて、いたずらばかりしました。",
+}
 
 func isGZipAcceptable(request *http.Request) bool {
 	return strings.Index(
@@ -25,16 +30,9 @@ func processSession(conn net.Conn) {
 	defer conn.Close()
 
 	for {
-		// timeout
-		conn.SetReadDeadline(time.Now().Add(5 * time.Second))
-
 		request, err := http.ReadRequest(bufio.NewReader(conn))
 		if err != nil {
-			neterr, ok := err.(net.Error)
-			if ok && neterr.Timeout() {
-				fmt.Println("Timeout")
-				break
-			} else if err == io.EOF {
+			if err == io.EOF {
 				break
 			}
 			panic(err)
@@ -45,30 +43,19 @@ func processSession(conn net.Conn) {
 			panic(err)
 		}
 		fmt.Println(string(dump))
-		response := http.Response{
-			StatusCode: 200,
-			ProtoMajor: 1,
-			ProtoMinor: 1,
-			Header:     make(http.Header),
-		}
 
-		// gzip
-		if isGZipAcceptable(request) {
-			content := "Hello World (gzipped)\n"
-			var buffer bytes.Buffer
-			writer := gzip.NewWriter(&buffer)
-			io.WriteString(writer, content)
-			writer.Close()
+		fmt.Fprintf(conn, strings.Join([]string{
+			"HTTP/1.1 200 OK",
+			"Content-Type: text/plain",
+			"Transfer-Encoding: chunked",
+			"", "",
+		}, "\r\n"))
 
-			response.Body = ioutil.NopCloser(&buffer)
-			response.ContentLength = int64(buffer.Len())
-			response.Header.Set("Content-Encoding", "gzip")
-		} else {
-			content := "Hello World\n"
-			response.Body = ioutil.NopCloser(strings.NewReader(content))
-			response.ContentLength = int64(len(content))
+		for _, content := range contents {
+			bytes := []byte(content)
+			fmt.Fprintf(conn, "%x\r\n%s\r\n", len(bytes), content)
 		}
-		response.Write(conn)
+		fmt.Fprintf(conn, "0\r\n%s\r\n")
 	}
 }
 
